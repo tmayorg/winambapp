@@ -1,0 +1,654 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  Folder, FolderPlus, Bookmark, Clock, Search, Plus, 
+  MoreVertical, Edit2, Trash2, Moon, Sun, ChevronRight, 
+  ChevronDown, ChevronLeft, Menu, X, Link as LinkIcon, 
+  LayoutGrid, List, Download, Star, Bell, User, PlusCircle
+} from 'lucide-react';
+
+const generateId = () => Date.now().toString() + Math.random().toString(36).substring(2, 9);
+
+const initialFolders = [
+  { id: 'f1', name: 'Work', parentId: null },
+  { id: 'f2', name: 'Development', parentId: 'f1' },
+  { id: 'f3', name: 'Design', parentId: null },
+  { id: 'f4', name: 'Inspiration', parentId: 'f3' },
+];
+
+const initialBookmarks = [
+  { id: 'b1', title: 'React Documentation', url: 'https://react.dev', folderId: 'f2', createdAt: Date.now() - 100000, isFavorite: true },
+  { id: 'b2', title: 'Tailwind CSS', url: 'https://tailwindcss.com', folderId: 'f2', createdAt: Date.now() - 90000, isFavorite: false },
+  { id: 'b3', title: 'Dribbble', url: 'https://dribbble.com', folderId: 'f4', createdAt: Date.now() - 80000, isFavorite: true },
+  { id: 'b4', title: 'Awwwards', url: 'https://www.awwwards.com', folderId: 'f4', createdAt: Date.now() - 70000, isFavorite: false },
+  { id: 'b5', title: 'GitHub', url: 'https://github.com', folderId: 'f2', createdAt: Date.now() - 60000, isFavorite: true },
+  { id: 'b6', title: 'Figma', url: 'https://figma.com', folderId: 'f3', createdAt: Date.now() - 50000, isFavorite: false },
+  { id: 'b7', title: 'Hacker News', url: 'https://news.ycombinator.com', folderId: null, createdAt: Date.now() - 40000, isFavorite: false },
+];
+
+const getFavicon = (url) => {
+  try {
+    const domain = new URL(url).hostname;
+    return `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+  } catch {
+    return null;
+  }
+};
+
+const Modal = ({ isOpen, onClose, title, children }) => {
+  if (!isOpen) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
+        <div className="flex justify-between items-center p-4 border-b border-gray-100 dark:border-gray-700">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{title}</h2>
+          <button onClick={onClose} className="p-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors">
+            <X size={20} />
+          </button>
+        </div>
+        <div className="p-6">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const BottomActionMenu = ({ isOpen, onClose, onAction }) => {
+  if (!isOpen) return null;
+  return (
+    <>
+      <div className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm transition-opacity" onClick={onClose} />
+      <div className="fixed bottom-20 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-white dark:bg-gray-800 rounded-2xl shadow-2xl z-50 overflow-hidden animate-in slide-in-from-bottom-10 fade-in duration-200 border border-gray-200 dark:border-gray-700">
+        <div className="flex flex-col">
+          <button onClick={() => { onAction('bookmark'); onClose(); }} className="flex items-center justify-center gap-3 p-4 border-b border-gray-100 dark:border-gray-700 text-gray-800 dark:text-gray-100 font-medium hover:bg-gray-50 dark:hover:bg-gray-700 active:bg-gray-100 dark:active:bg-gray-600 transition-colors">
+            <LinkIcon size={18} className="text-blue-500" />
+            Add New Bookmark
+          </button>
+          <button onClick={() => { onAction('folder'); onClose(); }} className="flex items-center justify-center gap-3 p-4 text-gray-800 dark:text-gray-100 font-medium hover:bg-gray-50 dark:hover:bg-gray-700 active:bg-gray-100 dark:active:bg-gray-600 transition-colors">
+            <FolderPlus size={18} className="text-yellow-500" />
+            Create New Folder
+          </button>
+        </div>
+      </div>
+    </>
+  );
+};
+
+export default function BukumakuClone() {
+  const [bookmarks, setBookmarks] = useState(initialBookmarks);
+  const [folders, setFolders] = useState(initialFolders);
+  
+  // Navigation States
+  const [activeTab, setActiveTab] = useState('bookmarks'); // 'bookmarks', 'favorites', 'reminders', 'profile'
+  const [currentFolderId, setCurrentFolderId] = useState(null);
+  
+  const [searchQuery, setSearchQuery] = useState('');
+  const [darkMode, setDarkMode] = useState(false);
+
+  // Modal States
+  const [modalState, setModalState] = useState({ isOpen: false, type: null, mode: 'add', data: null });
+  const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
+  const [formData, setFormData] = useState({});
+  const bookmarkletRef = useRef(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlParam = params.get('url');
+    const titleParam = params.get('title');
+
+    if (urlParam) {
+      setFormData({ url: urlParam, title: titleParam || '', folderId: '' });
+      setModalState({ isOpen: true, type: 'bookmark', mode: 'add', data: null });
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      setDarkMode(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (modalState.isOpen && modalState.type === 'bookmarklet' && bookmarkletRef.current) {
+      const baseUrl = window.location.href.split('?')[0];
+      // Updated script: Tries to open a new tab. If blocked by Chrome, redirects the current tab instead.
+      const code = `javascript:(function(){var u='${baseUrl}?url='+encodeURIComponent(window.location.href)+'&title='+encodeURIComponent(document.title);var w=window.open(u,'_blank');if(!w){window.location.href=u;}})();`;
+      bookmarkletRef.current.setAttribute('href', code);
+    }
+  }, [modalState.isOpen, modalState.type]);
+
+  const toggleFavorite = (e, id) => {
+    e.stopPropagation();
+    setBookmarks(prev => prev.map(b => b.id === id ? { ...b, isFavorite: !b.isFavorite } : b));
+  };
+
+  const deleteBookmark = (e, id) => {
+    e.stopPropagation();
+    if(window.confirm("Delete this bookmark?")) {
+      setBookmarks(prev => prev.filter(b => b.id !== id));
+    }
+  };
+
+  const deleteFolder = (e, folderId) => {
+    e.stopPropagation();
+    if(!window.confirm("Delete this folder? Bookmarks inside will be moved to Uncategorized.")) return;
+    
+    const getChildrenIds = (id) => {
+      const children = folders.filter(f => f.parentId === id);
+      return children.reduce((acc, child) => [...acc, child.id, ...getChildrenIds(child.id)], []);
+    };
+    const idsToDelete = [folderId, ...getChildrenIds(folderId)];
+
+    setFolders(prev => prev.filter(f => !idsToDelete.includes(f.id)));
+    setBookmarks(prev => prev.map(b => idsToDelete.includes(b.folderId) ? { ...b, folderId: null } : b));
+    if (idsToDelete.includes(currentFolderId)) setCurrentFolderId(null);
+  };
+
+  const handleDropBookmark = (e, targetFolderId) => {
+    e.preventDefault();
+    const data = e.dataTransfer.getData('application/json');
+    if (data) {
+      const bookmark = JSON.parse(data);
+      if (bookmark.folderId !== targetFolderId) {
+        setBookmarks(prev => prev.map(b => b.id === bookmark.id ? { ...b, folderId: targetFolderId } : b));
+      }
+    }
+  };
+
+  const openModal = (type, mode, data = null) => {
+    setModalState({ isOpen: true, type, mode, data });
+    if (type === 'bookmark') {
+      setFormData(data ? { ...data } : { url: '', title: '', folderId: currentFolderId || '' });
+    } else {
+      setFormData(data ? { ...data } : { name: '', parentId: currentFolderId || '' });
+    }
+  };
+
+  const closeModal = () => setModalState({ isOpen: false, type: null, mode: 'add', data: null });
+
+  const handleBookmarkSubmit = (e) => {
+    e.preventDefault();
+    if (!formData.url) return;
+    
+    let urlToSave = formData.url;
+    if (!/^https?:\/\//i.test(urlToSave)) urlToSave = 'https://' + urlToSave;
+
+    if (modalState.mode === 'add') {
+      setBookmarks([{
+        id: generateId(),
+        url: urlToSave,
+        title: formData.title || urlToSave,
+        folderId: formData.folderId || null,
+        createdAt: Date.now(),
+        isFavorite: false
+      }, ...bookmarks]);
+    } else {
+      setBookmarks(prev => prev.map(b => b.id === modalState.data.id ? { ...b, ...formData, url: urlToSave } : b));
+    }
+    closeModal();
+  };
+
+  const handleFolderSubmit = (e) => {
+    e.preventDefault();
+    if (!formData.name) return;
+
+    if (modalState.mode === 'add') {
+      setFolders([...folders, {
+        id: generateId(),
+        name: formData.name,
+        parentId: formData.parentId || null
+      }]);
+    } else {
+      setFolders(prev => prev.map(f => f.id === modalState.data.id ? { ...f, ...formData } : f));
+    }
+    closeModal();
+  };
+
+  const handleUrlChange = (e) => {
+    const val = e.target.value;
+    setFormData(prev => ({ ...prev, url: val }));
+    if (!formData.title && val.length > 4) {
+      try {
+        const urlObj = new URL(val.startsWith('http') ? val : `https://${val}`);
+        let domain = urlObj.hostname.replace('www.', '');
+        setFormData(prev => ({ ...prev, title: domain.charAt(0).toUpperCase() + domain.slice(1) }));
+      } catch (err) {}
+    }
+  };
+
+  const visibleFolders = useMemo(() => {
+    if (searchQuery) return folders.filter(f => f.name.toLowerCase().includes(searchQuery.toLowerCase()));
+    if (activeTab === 'bookmarks') return folders.filter(f => f.parentId === currentFolderId);
+    return [];
+  }, [folders, currentFolderId, searchQuery, activeTab]);
+
+  const filteredBookmarks = useMemo(() => {
+    let result = bookmarks;
+
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      return result.filter(b => (b.title && b.title.toLowerCase().includes(q)) || (b.url && b.url.toLowerCase().includes(q)));
+    }
+
+    if (activeTab === 'favorites') {
+      return result.filter(b => b.isFavorite);
+    } else if (activeTab === 'bookmarks') {
+      // If we are in a specific folder, show its contents.
+      if (currentFolderId) {
+        return result.filter(b => b.folderId === currentFolderId);
+      }
+      // If at root, show recently added (globally)
+      return [...result].sort((a, b) => b.createdAt - a.createdAt);
+    }
+    return [];
+  }, [bookmarks, currentFolderId, searchQuery, activeTab]);
+
+  // Generate flat list of folders with depth for the select dropdown
+  const folderOptions = useMemo(() => {
+    const getOpts = (parent = null, depth = 0) => {
+      let options = [];
+      folders.filter(f => f.parentId === parent).forEach(child => {
+        options.push({ ...child, depth });
+        options = options.concat(getOpts(child.id, depth + 1));
+      });
+      return options;
+    };
+    return getOpts();
+  }, [folders]);
+
+  const currentFolder = currentFolderId ? folders.find(f => f.id === currentFolderId) : null;
+
+  const renderFolderTile = (folder) => (
+    <div 
+      key={folder.id}
+      onClick={() => setCurrentFolderId(folder.id)}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => handleDropBookmark(e, folder.id)}
+      className="flex-shrink-0 flex items-center justify-between w-40 p-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm hover:shadow-md transition-shadow cursor-pointer group"
+    >
+      <div className="flex items-center space-x-3 overflow-hidden">
+        <div className="p-2 bg-blue-50 dark:bg-blue-900/30 text-blue-500 rounded-xl">
+          <Folder size={20} />
+        </div>
+        <span className="font-semibold text-sm text-gray-800 dark:text-gray-100 truncate">{folder.name}</span>
+      </div>
+      <button 
+        onClick={(e) => { e.stopPropagation(); openModal('folder', 'edit', folder); }}
+        className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-blue-500 transition-opacity p-1"
+      >
+        <Edit2 size={14} />
+      </button>
+    </div>
+  );
+
+  const renderBookmarkList = (bookmarksToRender) => (
+    <div className="space-y-1">
+      {bookmarksToRender.map(bookmark => {
+        const faviconUrl = getFavicon(bookmark.url);
+        return (
+          <div 
+            key={bookmark.id}
+            draggable
+            onDragStart={(e) => e.dataTransfer.setData('application/json', JSON.stringify(bookmark))}
+            className="flex items-center p-3 bg-white dark:bg-gray-800 border-b border-gray-100 dark:border-gray-800 last:border-0 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors group cursor-grab active:cursor-grabbing"
+            onClick={() => window.open(bookmark.url, '_blank')}
+          >
+            <div className="flex-shrink-0 w-10 h-10 bg-gray-100 dark:bg-gray-700 rounded-xl flex items-center justify-center overflow-hidden mr-4">
+              {faviconUrl ? (
+                <img src={faviconUrl} alt="" className="w-5 h-5 object-contain" onError={(e) => e.target.style.display='none'} />
+              ) : (
+                <LinkIcon size={18} className="text-gray-400" />
+              )}
+            </div>
+            
+            <div className="flex-1 min-w-0 pr-4">
+              <h3 className="text-base font-medium text-gray-900 dark:text-gray-100 truncate">
+                {bookmark.title || bookmark.url}
+              </h3>
+              <p className="text-sm text-blue-500 dark:text-blue-400 truncate mt-0.5">
+                {bookmark.url}
+              </p>
+            </div>
+
+            <div className="flex items-center space-x-1 sm:space-x-2">
+              <button 
+                onClick={(e) => toggleFavorite(e, bookmark.id)} 
+                className="p-2 text-gray-400 hover:text-yellow-500 transition-colors focus:outline-none"
+              >
+                <Star size={18} className={bookmark.isFavorite ? "fill-yellow-400 text-yellow-400" : ""} />
+              </button>
+              <button 
+                onClick={(e) => { e.stopPropagation(); openModal('bookmark', 'edit', bookmark); }} 
+                className="p-2 text-gray-400 hover:text-blue-500 transition-colors opacity-0 md:opacity-100 group-hover:opacity-100 focus:outline-none"
+              >
+                <Edit2 size={16} />
+              </button>
+              <button 
+                onClick={(e) => deleteBookmark(e, bookmark.id)} 
+                className="p-2 text-gray-400 hover:text-red-500 transition-colors opacity-0 md:opacity-100 group-hover:opacity-100 focus:outline-none"
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <div className={`flex flex-col h-screen w-full overflow-hidden font-sans transition-colors duration-300 ${darkMode ? 'dark bg-gray-900' : 'bg-gray-50'}`}>
+      
+      {/* Header */}
+      <header className="px-4 py-3 md:px-8 bg-white/80 dark:bg-gray-900/80 backdrop-blur-md z-10 sticky top-0 border-b border-gray-200 dark:border-gray-800">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center space-x-2 text-blue-600 dark:text-blue-500 font-bold text-xl">
+            {activeTab === 'bookmarks' && currentFolder ? (
+              <button 
+                onClick={() => setCurrentFolderId(currentFolder.parentId)}
+                className="p-1 -ml-2 mr-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg text-gray-600 dark:text-gray-300 transition-colors"
+              >
+                <ChevronLeft size={24} />
+              </button>
+            ) : (
+              <Bookmark className="fill-current" />
+            )}
+            <span>
+              {searchQuery ? 'Search Results' : 
+               activeTab === 'bookmarks' && currentFolder ? currentFolder.name : 
+               activeTab === 'favorites' ? 'Favorites' :
+               activeTab === 'reminders' ? 'Reminders' :
+               activeTab === 'profile' ? 'Profile' : 'Winambapp'}
+            </span>
+          </div>
+        </div>
+
+        {/* Global Search Bar */}
+        {(activeTab === 'bookmarks' || activeTab === 'favorites') && (
+          <div className="relative w-full max-w-2xl mx-auto">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+            <input 
+              type="text" 
+              placeholder="Search by title or URL..." 
+              className="w-full pl-10 pr-4 py-2.5 bg-gray-100 dark:bg-gray-800 border-transparent focus:bg-white dark:focus:bg-gray-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 dark:focus:ring-blue-900 rounded-xl text-sm transition-all text-gray-900 dark:text-white placeholder-gray-500 outline-none"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+        )}
+      </header>
+
+      {/* Main Content Area */}
+      <main className="flex-1 overflow-y-auto pb-24 custom-scrollbar relative">
+        <div className="max-w-3xl mx-auto md:p-6 p-0">
+          
+          {/* Tab: Bookmarks Dashboard */}
+          {activeTab === 'bookmarks' && !searchQuery && (
+            <div className="space-y-6 md:space-y-8 mt-4 md:mt-0">
+              
+              {/* Horizontal Folders Tiles */}
+              {visibleFolders.length > 0 && (
+                <section>
+                  <div className="px-4 md:px-0 flex items-center justify-between mb-3">
+                    <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                      Folders
+                    </h2>
+                  </div>
+                  <div className="flex overflow-x-auto gap-3 pb-4 px-4 md:px-0 snap-x hide-scrollbar">
+                    {visibleFolders.map(renderFolderTile)}
+                  </div>
+                </section>
+              )}
+
+              {/* List of Bookmarks */}
+              <section className="bg-white dark:bg-gray-800 md:rounded-2xl md:shadow-sm md:border border-gray-100 dark:border-gray-800 overflow-hidden">
+                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/50 flex justify-between items-center">
+                  <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    {currentFolder ? 'Folder Contents' : 'Recently Added'}
+                  </h2>
+                  <span className="text-xs font-medium text-gray-400 bg-gray-200 dark:bg-gray-700 px-2 py-0.5 rounded-full">
+                    {filteredBookmarks.length}
+                  </span>
+                </div>
+                {filteredBookmarks.length > 0 ? (
+                  renderBookmarkList(filteredBookmarks)
+                ) : (
+                  <div className="py-12 text-center text-gray-500 dark:text-gray-400">
+                    No bookmarks found here.
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* Tab: Favorites & Search Results */}
+          {(activeTab === 'favorites' || searchQuery) && (
+            <div className="mt-4 md:mt-0 bg-white dark:bg-gray-800 md:rounded-2xl md:shadow-sm md:border border-gray-100 dark:border-gray-800 overflow-hidden">
+               {filteredBookmarks.length > 0 ? (
+                 renderBookmarkList(filteredBookmarks)
+               ) : (
+                 <div className="py-12 text-center flex flex-col items-center">
+                   <Star size={48} className="text-gray-300 dark:text-gray-600 mb-4" />
+                   <p className="text-gray-500 dark:text-gray-400">
+                     {searchQuery ? "No matching results." : "You haven't favorited any bookmarks yet."}
+                   </p>
+                 </div>
+               )}
+            </div>
+          )}
+
+          {/* Tab: Reminders */}
+          {activeTab === 'reminders' && (
+            <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
+              <div className="w-20 h-20 bg-blue-50 dark:bg-blue-900/20 rounded-full flex items-center justify-center mb-6">
+                <Bell size={32} className="text-blue-500" />
+              </div>
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Reading Reminders</h2>
+              <p className="text-gray-500 dark:text-gray-400 max-w-sm">
+                Set reminders to read your saved articles later. This feature is coming soon!
+              </p>
+            </div>
+          )}
+
+          {/* Tab: Profile & Settings */}
+          {activeTab === 'profile' && (
+            <div className="p-4 md:p-0 space-y-6 max-w-md mx-auto mt-4">
+              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 p-6 flex flex-col items-center text-center">
+                <div className="w-24 h-24 bg-gradient-to-tr from-blue-500 to-purple-500 rounded-full flex items-center justify-center text-white text-3xl font-bold mb-4 shadow-lg">
+                  WA
+                </div>
+                <h2 className="text-xl font-bold text-gray-900 dark:text-white">Winambapp User</h2>
+                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{bookmarks.length} total bookmarks</p>
+              </div>
+
+              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700">
+                  <h3 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">App Settings</h3>
+                </div>
+                
+                <button 
+                  onClick={() => setDarkMode(!darkMode)}
+                  className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors border-b border-gray-100 dark:border-gray-700"
+                >
+                  <div className="flex items-center space-x-3 text-gray-700 dark:text-gray-200">
+                    {darkMode ? <Sun size={20} className="text-yellow-500" /> : <Moon size={20} className="text-blue-500" />}
+                    <span className="font-medium">Theme Appearance</span>
+                  </div>
+                  <span className="text-sm text-gray-400 bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded-full">
+                    {darkMode ? 'Dark' : 'Light'}
+                  </span>
+                </button>
+
+                <button 
+                  onClick={() => setModalState({ isOpen: true, type: 'bookmarklet', mode: 'view' })}
+                  className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors"
+                >
+                  <div className="flex items-center space-x-3 text-gray-700 dark:text-gray-200">
+                    <Download size={20} className="text-green-500" />
+                    <span className="font-medium">Save from Browser (Bookmarklet)</span>
+                  </div>
+                  <ChevronRight size={18} className="text-gray-400" />
+                </button>
+              </div>
+            </div>
+          )}
+
+        </div>
+      </main>
+
+      <nav className="fixed bottom-0 left-0 right-0 bg-white/90 dark:bg-gray-900/90 backdrop-blur-lg border-t border-gray-200 dark:border-gray-800 pb-safe z-40">
+        <div className="flex items-center justify-around h-16 max-w-md mx-auto px-2 relative">
+          
+          <button onClick={() => { setActiveTab('bookmarks'); setSearchQuery(''); }} className={`flex flex-col items-center justify-center w-16 h-full transition-colors ${activeTab === 'bookmarks' ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>
+            <LayoutGrid size={22} strokeWidth={activeTab === 'bookmarks' ? 2.5 : 2} />
+            <span className="text-[10px] font-medium mt-1">Home</span>
+          </button>
+          
+          <button onClick={() => { setActiveTab('favorites'); setSearchQuery(''); }} className={`flex flex-col items-center justify-center w-16 h-full transition-colors ${activeTab === 'favorites' ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>
+            <Star size={22} strokeWidth={activeTab === 'favorites' ? 2.5 : 2} className={activeTab === 'favorites' ? 'fill-current' : ''} />
+            <span className="text-[10px] font-medium mt-1">Favorites</span>
+          </button>
+
+          {/* Floating Action Button for Add */}
+          <div className="relative -top-5 flex justify-center w-16">
+            <button 
+              onClick={() => setIsAddMenuOpen(true)}
+              className="absolute flex items-center justify-center w-14 h-14 bg-blue-600 text-white rounded-full shadow-lg shadow-blue-500/30 hover:bg-blue-700 active:scale-95 transition-all"
+            >
+              <Plus size={28} />
+            </button>
+          </div>
+          
+          <button onClick={() => { setActiveTab('reminders'); setSearchQuery(''); }} className={`flex flex-col items-center justify-center w-16 h-full transition-colors ${activeTab === 'reminders' ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>
+            <Bell size={22} strokeWidth={activeTab === 'reminders' ? 2.5 : 2} />
+            <span className="text-[10px] font-medium mt-1">Reminders</span>
+          </button>
+          
+          <button onClick={() => { setActiveTab('profile'); setSearchQuery(''); }} className={`flex flex-col items-center justify-center w-16 h-full transition-colors ${activeTab === 'profile' ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>
+            <User size={22} strokeWidth={activeTab === 'profile' ? 2.5 : 2} />
+            <span className="text-[10px] font-medium mt-1">Profile</span>
+          </button>
+        </div>
+      </nav>
+
+      <BottomActionMenu 
+        isOpen={isAddMenuOpen} 
+        onClose={() => setIsAddMenuOpen(false)} 
+        onAction={(type) => openModal(type, 'add')}
+      />
+
+      {/* Add/Edit Bookmark & Folder Modals (Combined to save space, re-using existing logic) */}
+      <Modal 
+        isOpen={modalState.isOpen && (modalState.type === 'bookmark' || modalState.type === 'folder')} 
+        onClose={closeModal} 
+        title={modalState.mode === 'add' ? `New ${modalState.type}` : `Edit ${modalState.type}`}
+      >
+        <form onSubmit={modalState.type === 'bookmark' ? handleBookmarkSubmit : handleFolderSubmit} className="space-y-4">
+          {modalState.type === 'bookmark' ? (
+            <>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">URL</label>
+                <input 
+                  type="text" required placeholder="https://example.com"
+                  className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none dark:text-white"
+                  value={formData.url || ''} onChange={handleUrlChange}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Title</label>
+                <input 
+                  type="text" placeholder="Website Name (Auto-filled)"
+                  className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none dark:text-white"
+                  value={formData.title || ''} onChange={(e) => setFormData({...formData, title: e.target.value})}
+                />
+              </div>
+            </>
+          ) : (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Folder Name</label>
+              <input 
+                type="text" required placeholder="e.g. Recipes, Work, Design..."
+                className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none dark:text-white"
+                value={formData.name || ''} onChange={(e) => setFormData({...formData, name: e.target.value})}
+              />
+            </div>
+          )}
+          
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Location</label>
+            <select 
+              className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none dark:text-white appearance-none"
+              value={modalState.type === 'bookmark' ? (formData.folderId || '') : (formData.parentId || '')}
+              onChange={(e) => modalState.type === 'bookmark' ? setFormData({...formData, folderId: e.target.value}) : setFormData({...formData, parentId: e.target.value})}
+            >
+              <option value="">Top Level (Uncategorized)</option>
+              {folderOptions.map(f => (
+                <option key={f.id} value={f.id}>
+                  {'\u00A0'.repeat(f.depth * 4)}{f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          
+          <div className="pt-4 flex justify-end space-x-3">
+            <button type="button" onClick={closeModal} className="px-5 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors">
+              Cancel
+            </button>
+            <button type="submit" className="px-5 py-2.5 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm transition-colors">
+              Save
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal 
+        isOpen={modalState.isOpen && modalState.type === 'bookmarklet'} 
+        onClose={closeModal} 
+        title="Save from your browser"
+      >
+        <div className="space-y-4 text-center pb-2">
+          <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+            Drag the button below to your browser's bookmarks bar. Click it anytime you're on a website you want to save.
+          </p>
+          
+          <div className="bg-yellow-50 dark:bg-yellow-900/30 border border-yellow-200 dark:border-yellow-700/50 p-3 rounded-xl text-left mb-6">
+            <p className="text-xs text-yellow-800 dark:text-yellow-200 leading-relaxed">
+              <strong>Preview Note:</strong> Because this app is currently in a temporary live-preview environment, your browser might block the bookmarklet. It will work perfectly once you deploy this code to a permanent host (like Vercel or Netlify).
+            </p>
+          </div>
+
+          <div className="flex justify-center mb-6">
+            <a 
+              ref={bookmarkletRef}
+              className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-lg shadow-blue-500/30 font-medium cursor-grab active:cursor-grabbing transform transition-transform hover:scale-105"
+              onClick={(e) => e.preventDefault()}
+            >
+              <PlusCircle size={20} />
+              Save to Winambapp
+            </a>
+          </div>
+          <div className="bg-gray-50 dark:bg-gray-700/50 p-4 rounded-xl text-left">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              <strong>Tip:</strong> Ensure your bookmarks bar is visible.
+              <br className="my-1"/>
+              Windows/Linux: <code className="bg-gray-200 dark:bg-gray-600 px-1 rounded">Ctrl+Shift+B</code>
+              <br className="my-1"/>
+              Mac: <code className="bg-gray-200 dark:bg-gray-600 px-1 rounded">Cmd+Shift+B</code>
+            </p>
+          </div>
+        </div>
+      </Modal>
+
+      <style dangerouslySetInnerHTML={{__html: `
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(156, 163, 175, 0.5); border-radius: 20px; }
+        .dark .custom-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(75, 85, 99, 0.5); }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+      `}} />
+    </div>
+  );
+}
